@@ -439,6 +439,15 @@
       line-height: 1;
     }
 
+    /* Fire sprite and theme transition */
+    .fire-sprite{position:fixed;width:64px;height:64px;background-image:url("fire1.png");background-size:contain;background-repeat:no-repeat;background-position:center;image-rendering:pixelated;image-rendering:crisp-edges;z-index:1200;cursor:pointer;filter:drop-shadow(0 0 10px rgba(255,140,0,.7));will-change:left,top,transform;user-select:none;}
+    .fire-sprite.pop{transform:scale(1.25) rotate(-8deg);}
+    .fire-sprite .fire-bubble{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:rgba(11,11,18,.88);color:#fff;border:1px solid rgba(255,113,206,.6);padding:4px 8px;border-radius:10px;font-size:12px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s;}
+    :root[data-theme="light"] .fire-sprite .fire-bubble{background:rgba(255,255,255,.92);color:#0F172A;}
+    .fire-sprite.show-bubble .fire-bubble{opacity:1;}
+    #theme-fx{position:fixed;inset:0;width:100vw;height:100vh;z-index:2000;pointer-events:none;display:none;image-rendering:pixelated;image-rendering:crisp-edges;}
+    #theme-fx.active{display:block;}
+
     @media (max-width: 480px) {
       .theme-toggle {
         width: 48px;
@@ -482,6 +491,8 @@
 </head>
 <body>
 
+  <canvas id="theme-fx" aria-hidden="true"></canvas>
+  <div id="fire-sprite" class="fire-sprite" aria-label="互動小火焰" role="button" tabindex="0"><span class="fire-bubble">🔥</span></div>
   <button type="button" id="theme-toggle" class="theme-toggle" aria-pressed="true" aria-label="切換為淺色模式" title="切換為淺色模式">
     <span class="theme-toggle__icon" aria-hidden="true">🌙</span>
     <span class="theme-toggle__text">深色模式</span>
@@ -710,29 +721,127 @@
     (function () {
       var root = document.documentElement;
       var toggle = document.getElementById('theme-toggle');
-      var icon = toggle.querySelector('.theme-toggle__icon');
-      var text = toggle.querySelector('.theme-toggle__text');
+      var icon = toggle ? toggle.querySelector('.theme-toggle__icon') : null;
+      var text = toggle ? toggle.querySelector('.theme-toggle__text') : null;
+      var fx = document.getElementById('theme-fx');
+      var ctx = fx ? fx.getContext('2d') : null;
+      var fire = document.getElementById('fire-sprite');
+      var bubble = fire ? fire.querySelector('.fire-bubble') : null;
       var KEY = 'fm-portfolio-theme';
+      var animating = false;
+      var fireImg = new Image();
+      fireImg.src = 'fire1.png';
 
+      function currentTheme(){ return root.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; }
       function apply(theme) {
         var dark = theme === 'dark';
         root.setAttribute('data-theme', theme);
-        icon.textContent = dark ? '🌙' : '☀️';
-        text.textContent = dark ? '深色模式' : '淺色模式';
-        toggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
-        toggle.setAttribute('aria-label', dark ? '切換為淺色模式' : '切換為深色模式');
-        toggle.setAttribute('title', dark ? '切換為淺色模式' : '切換為深色模式');
+        if (icon) icon.textContent = dark ? '🌙' : '☀️';
+        if (text) text.textContent = dark ? '深色模式' : '淺色模式';
+        if (toggle) {
+          toggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+          var label = dark ? '切換為淺色模式' : '切換為深色模式';
+          toggle.setAttribute('aria-label', label);
+          toggle.setAttribute('title', label);
+        }
+      }
+      function resizeFx(){ if(!fx) return; fx.width = window.innerWidth; fx.height = window.innerHeight; }
+      window.addEventListener('resize', resizeFx);
+      resizeFx();
+
+      function drawFireCover(progress, toDark) {
+        if (!ctx || !fx) return;
+        var w = fx.width, h = fx.height;
+        ctx.clearRect(0, 0, w, h);
+        var cols = Math.max(24, Math.floor(w / 32));
+        var rows = Math.max(14, Math.floor(h / 32));
+        var cw = w / cols, ch = h / rows;
+        var p = Math.min(1, Math.max(0, progress));
+        for (var y = 0; y < rows; y++) {
+          for (var x = 0; x < cols; x++) {
+            var n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; n = n - Math.floor(n);
+            var threshold = (y / rows) * 0.85 + n * 0.15;
+            var active = toDark ? (p > threshold) : (p < 1 - threshold);
+            if (active) {
+              var flicker = 0.5 + 0.5 * Math.sin((p * 20) + x * 0.7 + y * 0.9);
+              var r = Math.floor(180 + 75 * flicker);
+              var g = Math.floor(60 + 120 * flicker * (1 - y / rows));
+              var b = Math.floor(20 + 40 * (1 - flicker));
+              ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (0.18 + 0.35 * flicker) + ')';
+              ctx.fillRect(x * cw, y * ch, Math.ceil(cw), Math.ceil(ch));
+              if (fireImg.complete && n > 0.965) {
+                var size = Math.min(cw, ch) * (0.8 + n * 0.8);
+                ctx.drawImage(fireImg, x * cw + (cw - size) / 2, y * ch + (ch - size) / 2, size, size);
+              }
+            }
+          }
+        }
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(255,245,220,' + (0.2 + 0.8 * Math.sin(p * Math.PI)) + ')';
+        ctx.font = '700 ' + Math.max(24, w * 0.04) + 'px "Noto Sans TC", sans-serif';
+        ctx.fillText(toDark ? 'DARK MODE' : 'LIGHT MODE', w / 2, h / 2);
+        ctx.restore();
       }
 
-      apply(root.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+      function animateTheme(next) {
+        if (animating || !fx || !ctx) { apply(next); try{localStorage.setItem(KEY,next);}catch(e){} return; }
+        animating = true;
+        var toDark = next === 'dark';
+        var start = null;
+        var duration = 5000;
+        fx.classList.add('active');
+        resizeFx();
+        if (toggle) toggle.disabled = true;
+        function frame(ts) {
+          if (!start) start = ts;
+          var p = (ts - start) / duration;
+          drawFireCover(p, toDark);
+          if (p >= 0.5 && currentTheme() !== next) { apply(next); try { localStorage.setItem(KEY, next); } catch (e) {} }
+          if (p < 1) { requestAnimationFrame(frame); }
+          else {
+            apply(next); try { localStorage.setItem(KEY, next); } catch (e) {}
+            ctx.clearRect(0, 0, fx.width, fx.height);
+            fx.classList.remove('active');
+            if (toggle) toggle.disabled = false;
+            animating = false;
+          }
+        }
+        requestAnimationFrame(frame);
+      }
 
-      toggle.addEventListener('click', function () {
-        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-        apply(next);
-        try {
-          localStorage.setItem(KEY, next);
-        } catch (e) {}
-      });
+      apply(currentTheme());
+      if (toggle) toggle.addEventListener('click', function () { animateTheme(currentTheme() === 'dark' ? 'light' : 'dark'); });
+
+      // roaming fire sprite
+      if (fire) {
+        var pos = { x: 80, y: 80 }, vel = { x: 2.2, y: 1.7 }, paused = false;
+        var pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, active: false };
+        function clamp(v,min,max){ return Math.max(min, Math.min(max,v)); }
+        function placeFire(){ fire.style.left = pos.x + 'px'; fire.style.top = pos.y + 'px'; }
+        function say(msg){ if(!bubble) return; bubble.textContent=msg; fire.classList.add('show-bubble'); clearTimeout(fire._t); fire._t=setTimeout(function(){ fire.classList.remove('show-bubble'); },900); }
+        function pop(){ fire.classList.add('pop'); setTimeout(function(){ fire.classList.remove('pop'); },150); vel.x=(Math.random()-0.5)*8; vel.y=(Math.random()-0.5)*8; say(['🔥','✨','哇!','嗨!'][Math.floor(Math.random()*4)]); }
+        window.addEventListener('mousemove', function(e){ pointer.x=e.clientX; pointer.y=e.clientY; pointer.active=true; });
+        window.addEventListener('mouseleave', function(){ pointer.active=false; });
+        window.addEventListener('touchmove', function(e){ if(e.touches[0]){ pointer.x=e.touches[0].clientX; pointer.y=e.touches[0].clientY; pointer.active=true; } }, {passive:true});
+        fire.addEventListener('click', pop);
+        fire.addEventListener('keydown', function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); pop(); } });
+        fire.addEventListener('mouseenter', function(){ paused=true; say('抓到我!'); });
+        fire.addEventListener('mouseleave', function(){ paused=false; });
+        function tick(){
+          if(!paused){
+            var w=window.innerWidth-64, h=window.innerHeight-64;
+            if(pointer.active){ var dx=pointer.x-(pos.x+32), dy=pointer.y-(pos.y+32); var dist=Math.sqrt(dx*dx+dy*dy)||1; if(dist<140){ vel.x-=dx/dist*0.15; vel.y-=dy/dist*0.15; } else { vel.x+=dx/dist*0.03; vel.y+=dy/dist*0.03; } }
+            vel.x*=0.995; vel.y*=0.995; vel.x=clamp(vel.x,-4.5,4.5); vel.y=clamp(vel.y,-4.5,4.5);
+            if(Math.abs(vel.x)<0.6) vel.x+=(Math.random()-0.5)*0.4; if(Math.abs(vel.y)<0.6) vel.y+=(Math.random()-0.5)*0.4;
+            pos.x+=vel.x; pos.y+=vel.y;
+            if(pos.x<=0){pos.x=0;vel.x=Math.abs(vel.x);} if(pos.y<=0){pos.y=0;vel.y=Math.abs(vel.y);} if(pos.x>=w){pos.x=w;vel.x=-Math.abs(vel.x);} if(pos.y>=h){pos.y=h;vel.y=-Math.abs(vel.y);}
+            placeFire();
+          }
+          requestAnimationFrame(tick);
+        }
+        placeFire(); requestAnimationFrame(tick);
+      }
     })();
   </script>
 </body>
