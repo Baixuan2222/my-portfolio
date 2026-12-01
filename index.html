@@ -440,13 +440,28 @@
     }
 
     /* Fire sprite and theme transition */
-    .fire-sprite{position:fixed;width:64px;height:64px;background-image:url("fire1.png");background-size:contain;background-repeat:no-repeat;background-position:center;image-rendering:pixelated;image-rendering:crisp-edges;z-index:1200;cursor:pointer;filter:drop-shadow(0 0 10px rgba(255,140,0,.7));will-change:left,top,transform;user-select:none;}
+    .fire-sprite{position:fixed;width:64px;height:64px;background-image:url("fire1.png");background-size:contain;background-repeat:no-repeat;background-position:center;image-rendering:pixelated;image-rendering:crisp-edges;z-index:1200;cursor:pointer;filter:drop-shadow(0 0 10px rgba(255,140,0,.7));will-change:left,top,transform,opacity;user-select:none;transition:opacity .25s ease;}
+    .fire-sprite.hidden-during-transition{opacity:0;pointer-events:none;}
     .fire-sprite.pop{transform:scale(1.25) rotate(-8deg);}
     .fire-sprite .fire-bubble{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:rgba(11,11,18,.88);color:#fff;border:1px solid rgba(255,113,206,.6);padding:4px 8px;border-radius:10px;font-size:12px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s;}
     :root[data-theme="light"] .fire-sprite .fire-bubble{background:rgba(255,255,255,.92);color:#0F172A;}
     .fire-sprite.show-bubble .fire-bubble{opacity:1;}
-    #theme-fx{position:fixed;inset:0;width:100vw;height:100vh;z-index:2000;pointer-events:none;display:none;image-rendering:pixelated;image-rendering:crisp-edges;}
-    #theme-fx.active{display:block;}
+
+    #theme-curtain{position:fixed;inset:0;z-index:2000;pointer-events:none;display:none;overflow:hidden;}
+    #theme-curtain.active{display:block;}
+    .curtain-panel{position:absolute;top:0;bottom:0;width:52vw;transition:transform 2s ease-in-out;will-change:transform;}
+    .curtain-left{left:0;transform:translateX(-100%);background:linear-gradient(90deg,#050508 0%,#111827 85%,#1f2937 100%);box-shadow:20px 0 40px rgba(0,0,0,.45);}
+    .curtain-right{right:0;transform:translateX(100%);background:linear-gradient(270deg,#050508 0%,#111827 85%,#1f2937 100%);box-shadow:-20px 0 40px rgba(0,0,0,.45);}
+    #theme-curtain.to-light .curtain-left{background:linear-gradient(90deg,#f8fafc 0%,#e2e8f0 85%,#cbd5e1 100%);box-shadow:20px 0 40px rgba(15,23,42,.15);}
+    #theme-curtain.to-light .curtain-right{background:linear-gradient(270deg,#f8fafc 0%,#e2e8f0 85%,#cbd5e1 100%);box-shadow:-20px 0 40px rgba(15,23,42,.15);}
+    #theme-curtain.closed .curtain-left{transform:translateX(0);}
+    #theme-curtain.closed .curtain-right{transform:translateX(0);}
+    .curtain-puller{position:absolute;top:50%;width:72px;height:72px;background-image:url("fire1.png");background-size:contain;background-repeat:no-repeat;background-position:center;image-rendering:pixelated;image-rendering:crisp-edges;filter:drop-shadow(0 0 12px rgba(255,140,0,.8));}
+    .curtain-left .curtain-puller{right:-12px;transform:translateY(-50%) scaleX(-1);}
+    .curtain-right .curtain-puller{left:-12px;transform:translateY(-50%);}
+    .curtain-label{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-family:'Unbounded','Noto Sans TC',sans-serif;font-weight:800;font-size:clamp(20px,4vw,42px);letter-spacing:.08em;color:#fff;text-shadow:0 0 20px rgba(255,113,206,.45);opacity:0;transition:opacity .3s ease;white-space:nowrap;}
+    #theme-curtain.to-light .curtain-label{color:#0f172a;text-shadow:0 0 20px rgba(14,116,144,.2);}
+    #theme-curtain.closed .curtain-label{opacity:1;transition-delay:.6s;}
 
     @media (max-width: 480px) {
       .theme-toggle {
@@ -491,7 +506,10 @@
 </head>
 <body>
 
-  <canvas id="theme-fx" aria-hidden="true"></canvas>
+  <div id="theme-curtain" aria-hidden="true">
+    <div class="curtain-panel curtain-left"><div class="curtain-puller"></div></div>
+    <div class="curtain-panel curtain-right"><div class="curtain-puller"></div><div class="curtain-label">MODE CHANGE</div></div>
+  </div>
   <div id="fire-sprite" class="fire-sprite" aria-label="互動小火焰" role="button" tabindex="0"><span class="fire-bubble">🔥</span></div>
   <button type="button" id="theme-toggle" class="theme-toggle" aria-pressed="true" aria-label="切換為淺色模式" title="切換為淺色模式">
     <span class="theme-toggle__icon" aria-hidden="true">🌙</span>
@@ -723,14 +741,12 @@
       var toggle = document.getElementById('theme-toggle');
       var icon = toggle ? toggle.querySelector('.theme-toggle__icon') : null;
       var text = toggle ? toggle.querySelector('.theme-toggle__text') : null;
-      var fx = document.getElementById('theme-fx');
-      var ctx = fx ? fx.getContext('2d') : null;
+      var curtain = document.getElementById('theme-curtain');
+      var curtainLabel = curtain ? curtain.querySelector('.curtain-label') : null;
       var fire = document.getElementById('fire-sprite');
       var bubble = fire ? fire.querySelector('.fire-bubble') : null;
       var KEY = 'fm-portfolio-theme';
       var animating = false;
-      var fireImg = new Image();
-      fireImg.src = 'fire1.png';
 
       function currentTheme(){ return root.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; }
       function apply(theme) {
@@ -745,69 +761,36 @@
           toggle.setAttribute('title', label);
         }
       }
-      function resizeFx(){ if(!fx) return; fx.width = window.innerWidth; fx.height = window.innerHeight; }
-      window.addEventListener('resize', resizeFx);
-      resizeFx();
-
-      function drawFireCover(progress, toDark) {
-        if (!ctx || !fx) return;
-        var w = fx.width, h = fx.height;
-        ctx.clearRect(0, 0, w, h);
-        var cols = Math.max(24, Math.floor(w / 32));
-        var rows = Math.max(14, Math.floor(h / 32));
-        var cw = w / cols, ch = h / rows;
-        var p = Math.min(1, Math.max(0, progress));
-        for (var y = 0; y < rows; y++) {
-          for (var x = 0; x < cols; x++) {
-            var n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; n = n - Math.floor(n);
-            var threshold = (y / rows) * 0.85 + n * 0.15;
-            var active = toDark ? (p > threshold) : (p < 1 - threshold);
-            if (active) {
-              var flicker = 0.5 + 0.5 * Math.sin((p * 20) + x * 0.7 + y * 0.9);
-              var r = Math.floor(180 + 75 * flicker);
-              var g = Math.floor(60 + 120 * flicker * (1 - y / rows));
-              var b = Math.floor(20 + 40 * (1 - flicker));
-              ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (0.18 + 0.35 * flicker) + ')';
-              ctx.fillRect(x * cw, y * ch, Math.ceil(cw), Math.ceil(ch));
-              if (fireImg.complete && n > 0.965) {
-                var size = Math.min(cw, ch) * (0.8 + n * 0.8);
-                ctx.drawImage(fireImg, x * cw + (cw - size) / 2, y * ch + (ch - size) / 2, size, size);
-              }
-            }
-          }
-        }
-        ctx.save();
-        ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(255,245,220,' + (0.2 + 0.8 * Math.sin(p * Math.PI)) + ')';
-        ctx.font = '700 ' + Math.max(24, w * 0.04) + 'px "Noto Sans TC", sans-serif';
-        ctx.fillText(toDark ? 'DARK MODE' : 'LIGHT MODE', w / 2, h / 2);
-        ctx.restore();
-      }
 
       function animateTheme(next) {
-        if (animating || !fx || !ctx) { apply(next); try{localStorage.setItem(KEY,next);}catch(e){} return; }
+        if (animating) return;
+        if (!curtain) { apply(next); try{localStorage.setItem(KEY,next);}catch(e){} return; }
         animating = true;
-        var toDark = next === 'dark';
-        var start = null;
-        var duration = 5000;
-        fx.classList.add('active');
-        resizeFx();
+        if (fire) fire.classList.add('hidden-during-transition');
         if (toggle) toggle.disabled = true;
-        function frame(ts) {
-          if (!start) start = ts;
-          var p = (ts - start) / duration;
-          drawFireCover(p, toDark);
-          if (p >= 0.5 && currentTheme() !== next) { apply(next); try { localStorage.setItem(KEY, next); } catch (e) {} }
-          if (p < 1) { requestAnimationFrame(frame); }
-          else {
-            apply(next); try { localStorage.setItem(KEY, next); } catch (e) {}
-            ctx.clearRect(0, 0, fx.width, fx.height);
-            fx.classList.remove('active');
-            if (toggle) toggle.disabled = false;
-            animating = false;
-          }
-        }
-        requestAnimationFrame(frame);
+        var toLight = next === 'light';
+        curtain.classList.add('active');
+        curtain.classList.toggle('to-light', toLight);
+        if (curtainLabel) curtainLabel.textContent = toLight ? 'LIGHT MODE' : 'DARK MODE';
+        curtain.classList.remove('closed');
+
+        // Close curtains from sides (2s), hold briefly, switch theme, open (2s) ~= 5s
+        requestAnimationFrame(function(){
+          requestAnimationFrame(function(){ curtain.classList.add('closed'); });
+        });
+        setTimeout(function(){
+          apply(next);
+          try { localStorage.setItem(KEY, next); } catch (e) {}
+        }, 2200);
+        setTimeout(function(){
+          curtain.classList.remove('closed');
+        }, 3000);
+        setTimeout(function(){
+          curtain.classList.remove('active','to-light');
+          if (fire) fire.classList.remove('hidden-during-transition');
+          if (toggle) toggle.disabled = false;
+          animating = false;
+        }, 5200);
       }
 
       apply(currentTheme());
@@ -829,7 +812,7 @@
         fire.addEventListener('mouseenter', function(){ paused=true; say('抓到我!'); });
         fire.addEventListener('mouseleave', function(){ paused=false; });
         function tick(){
-          if(!paused){
+          if(!paused && !animating){
             var w=window.innerWidth-64, h=window.innerHeight-64;
             if(pointer.active){ var dx=pointer.x-(pos.x+32), dy=pointer.y-(pos.y+32); var dist=Math.sqrt(dx*dx+dy*dy)||1; if(dist<140){ vel.x-=dx/dist*0.15; vel.y-=dy/dist*0.15; } else { vel.x+=dx/dist*0.03; vel.y+=dy/dist*0.03; } }
             vel.x*=0.995; vel.y*=0.995; vel.x=clamp(vel.x,-4.5,4.5); vel.y=clamp(vel.y,-4.5,4.5);
